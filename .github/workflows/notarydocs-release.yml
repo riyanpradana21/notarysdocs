@@ -115,3 +115,51 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
+
+  publish-prerelease:
+    name: Publish Release Candidate
+    needs: package
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download release artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: notarydocs-release-candidate
+          path: release-assets
+
+      - name: Verify release checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-assets
+          test "$(find . -maxdepth 1 -name '*.tar.gz' | wc -l)" -eq 1
+          test "$(find . -maxdepth 1 -name '*.sha256' | wc -l)" -eq 1
+          sha256sum -c *.sha256
+          tar -tzf *.tar.gz > /dev/null
+          echo "PASS: Release archive verified."
+
+      - name: Publish GitHub prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          TAG="notarydocs-rc-${GITHUB_SHA:0:12}"
+
+          gh release create "$TAG" \
+            release-assets/*.tar.gz \
+            release-assets/*.sha256 \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "NotaryDocs RC ${GITHUB_SHA:0:12}" \
+            --notes "Automated release candidate. Not deployed to production." \
+            --prerelease
+
+          echo "PASS: Prerelease published."
